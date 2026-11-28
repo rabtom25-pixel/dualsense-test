@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>DualSense – test Gamepad API</title>
+<style>
+:root{color-scheme:dark;--bg:#101318;--panel:#1a2028;--line:#303946;--text:#f4f6f8;--muted:#9ca8b7;--green:#38d878;--blue:#59a7ff;--orange:#ffb84d;--red:#ff5968}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--text);padding:14px 14px 28px}
+h1{font-size:22px;margin:4px 0 2px}p{color:var(--muted);margin:5px 0 14px;font-size:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+.status{display:flex;align-items:center;gap:10px;font-weight:700}.dot{width:12px;height:12px;border-radius:50%;background:var(--red);box-shadow:0 0 12px #ff596855}.dot.on{background:var(--green);box-shadow:0 0 12px #38d87888}
+button{border:0;border-radius:12px;background:#2b3542;color:white;font-size:16px;font-weight:650;padding:13px 15px;width:100%;margin-top:8px}
+.note{font-size:12px;color:var(--muted);line-height:1.45}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.metric{background:#11161d;border-radius:12px;padding:10px}.metrichead{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:650}.val{font-variant-numeric:tabular-nums;color:var(--orange)}
+.track{height:22px;background:#303844;border-radius:7px;overflow:hidden;margin-top:8px;position:relative}.fill{height:100%;width:0%;background:linear-gradient(90deg,#f59e0b,#ffdb70);transition:width .04s linear}
+.centerline{position:absolute;left:50%;top:0;bottom:0;width:2px;background:#ffffff55}
+.axisgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.axis{height:115px;background:#11161d;border-radius:12px;position:relative;overflow:hidden;border:1px solid #303844}
+.axis:before,.axis:after{content:"";position:absolute;background:#3b4552}.axis:before{height:1px;left:0;right:0;top:50%}.axis:after{width:1px;top:0;bottom:0;left:50%}
+.point{width:16px;height:16px;border-radius:50%;background:var(--blue);border:2px solid white;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);box-shadow:0 0 12px #59a7ff99}
+.axislabel{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin:4px 2px}
+.buttons{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.btnstate{background:#11161d;border:1px solid #303844;border-radius:8px;padding:8px 4px;text-align:center;color:var(--muted);font-size:11px}.btnstate.active{border-color:var(--green);background:#173523;color:#d8ffe5}.btnstate strong{display:block;font-size:13px;margin-bottom:3px;color:inherit}
+canvas{width:100%;height:115px;background:#11161d;border-radius:10px;display:block}
+details summary{cursor:pointer;font-weight:650}.hidden{display:none}
+</style>
+</head>
+<body>
+<h1>DualSense – test w Safari</h1>
+<p>Test Bluetooth + Gamepad API. Bez samochodu.</p>
+<div class="panel">
+ <div class="status"><span id="dot" class="dot"></span><span id="status">Pad nie wykryty</span></div>
+ <div id="info" class="note" style="margin-top:8px">Najpierw sparuj pad w Ustawienia → Bluetooth. Następnie naciśnij przycisk na padzie i wróć do tej strony.</div>
+ <button id="scan">Odśwież / aktywuj wykrywanie pada</button>
+</div>
+<div class="panel">
+ <h3 style="margin:0 0 10px">Triggery – nacisk 0–100%</h3>
+ <div class="row">
+  <div class="metric"><div class="metrichead"><span>L2</span><span id="l2v" class="val">0.000</span></div><div class="track"><div id="l2" class="fill"></div></div></div>
+  <div class="metric"><div class="metrichead"><span>R2</span><span id="r2v" class="val">0.000</span></div><div class="track"><div id="r2" class="fill"></div></div></div>
+ </div>
+ <p class="note">Jeśli pasek płynnie rośnie przy wciskaniu triggera, odczyt jest analogowy. Jeśli skacze od razu 0 → 1, sprawdzimy mapowanie/obsługę iOS.</p>
+ <canvas id="chart" width="600" height="230"></canvas>
+</div>
+<div class="panel">
+ <h3 style="margin:0 0 10px">Analogi</h3>
+ <div class="axisgrid">
+  <div><div class="axis"><div id="leftpoint" class="point"></div></div><div class="axislabel"><span>Lewy</span><span id="leftxy">X 0.00 / Y 0.00</span></div></div>
+  <div><div class="axis"><div id="rightpoint" class="point"></div></div><div class="axislabel"><span>Prawy</span><span id="rightxy">X 0.00 / Y 0.00</span></div></div>
+ </div>
+</div>
+<div class="panel">
+ <h3 style="margin:0 0 10px">Przyciski</h3>
+ <div id="buttons" class="buttons"></div>
+</div>
+<div class="panel">
+ <details><summary>Surowe dane / diagnostyka</summary><pre id="raw" style="white-space:pre-wrap;word-break:break-word;color:#b9c5d3;font-size:12px"></pre></details>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const names=["✕","○","□","△","L1","R1","L2","R2","Create","Options","L3","R3","↑","↓","←","→","PS","Touchpad"];
+const btnEl=names.map((n,i)=>{let d=document.createElement('div');d.className='btnstate';d.innerHTML='<strong>'+n+'</strong><span id="b'+i+'">0</span>';$('buttons').appendChild(d);return d});
+let chart=$('chart'),ctx=chart.getContext('2d'),histL=[],histR=[],lastIndex=null,connected=false;
+function fmt(v){return (Number(v)||0).toFixed(3)}
+function updateBar(id,v){$(id).style.width=Math.max(0,Math.min(100,v*100))+'%'}
+function setPoint(id,x,y){let el=$(id);el.style.left=((x+1)/2*100)+'%';el.style.top=((1-y)/2*100)+'%'}
+function draw(){
+ const w=chart.width,h=chart.height;ctx.clearRect(0,0,w,h);
+ for(let i=0;i<=4;i++){let y=i*h/4;ctx.strokeStyle='#2b3542';ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}
+ function line(a,color){ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();a.forEach((v,i)=>{let x=i/(Math.max(1,a.length-1))*w,y=h-v*h;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)});ctx.stroke()}
+ line(histL,'#59a7ff');line(histR,'#ffb84d');
+}
+function readGamepad(){
+ let pads=navigator.getGamepads?navigator.getGamepads():[];
+ let gp=null;for(let p of pads){if(p){gp=p;break}}
+ if(!gp){connected=false;$('dot').classList.remove('on');$('status').textContent='Pad nie wykryty';$('info').textContent='Sparuj DualSense w Ustawienia → Bluetooth. Potem naciśnij PS lub inny przycisk i wróć tutaj.';return}
+ connected=true;$('dot').classList.add('on');$('status').textContent='Pad wykryty';$('info').textContent=`${gp.id} | index ${gp.index} | mapping: ${gp.mapping||'(brak)'} | ${gp.buttons.length} przycisków | ${gp.axes.length} osi`;
+ let b=gp.buttons;
+ // Standard mapping: L2=6, R2=7; fallback to common DualSense mapping.
+ let l=b[6]?.value??(b[4]?.value??0),r=b[7]?.value??(b[5]?.value??0);
+ l=typeof l==='number'?l:(b[6]?.pressed?1:0);r=typeof r==='number'?r:(b[7]?.pressed?1:0);
+ updateBar('l2',l);updateBar('r2',r);$('l2v').textContent=fmt(l);$('r2v').textContent=fmt(r);
+ histL.push(l);histR.push(r);if(histL.length>180){histL.shift();histR.shift()}draw();
+ let ax=gp.axes||[];let lx=ax[0]||0,ly=ax[1]||0,rx=ax[2]||0,ry=ax[3]||0;
+ setPoint('leftpoint',lx,ly);setPoint('rightpoint',rx,ry);$('leftxy').textContent=`X ${fmt(lx)} / Y ${fmt(ly)}`;$('rightxy').textContent=`X ${fmt(rx)} / Y ${fmt(ry)}`;
+ btnEl.forEach((el,i)=>{let bt=b[i];el.classList.toggle('active',!!bt?.pressed);let span=$('b'+i);if(span)span.textContent=bt?`${bt.pressed?'ON':'off'} ${fmt(bt.value)}`:'—'});
+ $('raw').textContent=JSON.stringify({id:gp.id,mapping:gp.mapping,index:gp.index,axes:gp.axes,buttons:gp.buttons.map(x=>({pressed:x.pressed,touched:x.touched,value:x.value}))},null,2);
+}
+window.addEventListener('gamepadconnected',e=>{ $('status').textContent='Pad połączony';});
+window.addEventListener('gamepaddisconnected',e=>{connected=false;$('dot').classList.remove('on');$('status').textContent='Pad rozłączony';});
+$('scan').addEventListener('click',()=>{readGamepad();});
+function loop(){readGamepad();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+</script>
+</body>
+</html>
